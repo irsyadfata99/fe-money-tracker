@@ -1,0 +1,4 @@
+{"name":"money-tracker-web","type":"module",
+"scripts":{"dev":"vite","build":"vite build"},
+"dependencies":{"react":"^18","react-dom":"^18"},
+"devDependencies":{"vite":"^6","@vitejs/plugin-react":"^4"}}
