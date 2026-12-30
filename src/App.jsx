@@ -60,6 +60,35 @@ const PAGES = ['Dashboard', 'Transaksi', 'Budget', 'Kategori']
 const ICONS = ['M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z', 'M4 6h16M4 12h16M4 18h16', 'M3 7h18v12H3zM3 11h18', 'M3 3h8l10 10-8 8L3 11zM7 7h.01']
 const COLORS = ['#0d5c52', '#d9822b', '#b23a2b', '#3b6fb6', '#8a5aa8', '#8c9a95']
 const monthName = (m) => new Date(m + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const addMonth = (d) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() + 1); return x.toISOString().slice(0, 10) }
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5)
+const SMALL = 50000
+
+function insights(transactions, items, start, next) {
+  const now = today()
+  const elapsed = Math.max(1, daysBetween(start, now) + 1)
+  const length = daysBetween(start, next)
+  const remaining = Math.max(1, daysBetween(now, next))
+  const list = []
+  if (next <= now) list.push(['warn', 'Perkiraan tanggal gajian sudah lewat. Perbarui di menu Budget.'])
+  for (const c of items.filter((i) => !i.fixed)) {
+    const left = c.budget - c.spent
+    if (left <= 0) { list.push(['warn', `Budget ${c.name} sudah habis.`]); continue }
+    const runsOut = c.spent ? Math.floor(c.budget / (c.spent / elapsed)) : Infinity
+    if (elapsed >= 3 && runsOut < length) list.push(['warn', `Laju boros: budget ${c.name} diperkirakan habis di hari ke-${runsOut} dari ${length} hari.`])
+    list.push(['', `Jatah ${c.name}: ${rp(Math.floor(left / remaining))} per hari, ${remaining} hari lagi.`])
+  }
+  const fixed = new Set(items.filter((i) => i.fixed).map((i) => i.id))
+  const small = transactions.filter((t) => t.category.type === 'OUT' && !t.category.fixed && !fixed.has(t.categoryId)
+    && t.amount < SMALL && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= now)
+  if (small.length >= 3) {
+    const by = {}
+    small.forEach((t) => { by[t.category.name] = (by[t.category.name] || 0) + t.amount })
+    const [name, amount] = Object.entries(by).sort((a, b) => b[1] - a[1])[0]
+    list.push(['warn', `Bocor halus: ${small.length} pengeluaran di bawah ${rp(SMALL)}, total ${rp(small.reduce((n, t) => n + t.amount, 0))}. Terbesar di ${name} (${rp(amount)}).`])
+  }
+  return list
+}
 const total = (list, type) => list.reduce((n, t) => n + (t.category.type === type ? t.amount : 0), 0)
 
 function Home({ categories, transactions, summary, budget, run, error, logout }) {
@@ -69,7 +98,10 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
   const [month, setMonth] = useState(today().slice(0, 7))
   const [filter, setFilter] = useState('')
   const [num, setNum] = useState(1)
-  const [start, setStart] = useState(today)
+  const periodStart = budget.periodStart.slice(0, 10)
+  const nextPayday = budget.nextPayday?.slice(0, 10) ?? addMonth(periodStart)
+  const [start, setStart] = useState(periodStart)
+  const [next, setNext] = useState(nextPayday)
 
   const months = [...new Set([today().slice(0, 7), ...transactions.map((t) => t.date.slice(0, 7))])].sort().reverse()
   const inMonth = transactions.filter((t) => t.date.startsWith(month))
@@ -109,7 +141,7 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
     run(() => api('/categories/' + c.id, 'PUT', { name: c.name, type: c.type, budget: Number(input.replace(/[.\s]/g, '')) }))
   }
   function startPeriod() {
-    if (confirm(`Mulai periode budget dari ${day(start)}?`)) run(() => api('/period', 'PUT', { date: start }))
+    if (confirm(`Simpan periode ${day(start)} sampai gajian ${day(next)}?`)) run(() => api('/period', 'PUT', { date: start, next }))
   }
 
   const rows = (list) => (
@@ -137,6 +169,8 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
       </div>
     )
   }
+  const toggleFixed = (c) => run(() => api('/categories/' + c.id, 'PUT', { name: c.name, type: c.type, fixed: !c.fixed }))
+  const tips = insights(transactions, budget.items, periodStart, nextPayday)
   const stat = (label, value, cls = '') => <div className={'card stat ' + cls}><small>{label}</small><strong>{value}</strong></div>
   const resetPage = (setter) => (e) => { setter(e.target.value); setNum(1) }
   const monthPicker = (
@@ -178,6 +212,11 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
         )}
 
         {page === 'Dashboard' && <>
+          <section className="card">
+            <h2>Insight periode ini</h2>
+            {tips.map(([type, text]) => <p className={'line ' + type} key={text}>{type === 'warn' ? '⚠️ ' : '💡 '}{text}</p>)}
+            {!tips.length && <p className="muted">Belum ada temuan. Atur budget agar jatah harian bisa dihitung.</p>}
+          </section>
           <div className="two">
             <section className="card">
               <h2>Pengeluaran per kategori</h2>
@@ -224,10 +263,11 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
 
         {page === 'Budget' && <>
           <section className="card between">
-            <div><h2>Periode sejak {day(budget.periodStart)}</h2><small>Tekan saat gaji masuk.</small></div>
+            <div><h2>Periode sejak {day(budget.periodStart)}</h2><small>Isi tanggal gaji masuk dan perkiraan gajian berikutnya.</small></div>
             <div className="actions">
-              <input type="date" aria-label="Tanggal gajian" value={start} max={today()} onChange={(e) => setStart(e.target.value)} />
-              <button disabled={!start} onClick={startPeriod}>Mulai periode baru</button>
+              <label>Gaji masuk<input type="date" value={start} max={today()} onChange={(e) => setStart(e.target.value)} /></label>
+              <label>Gajian berikutnya<input type="date" value={next} min={start} onChange={(e) => setNext(e.target.value)} /></label>
+              <button disabled={!start || next <= start} onClick={startPeriod}>Simpan periode</button>
             </div>
           </section>
           <div className="grid">
@@ -235,6 +275,7 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
               <section className="card" key={c.id}>
                 {c.budget ? bar(c) : <><b>{c.name}</b><p className="muted">Belum ada budget</p></>}
                 <button className="link" onClick={() => saveBudget(c)}>{c.budget ? 'Ubah nominal' : 'Atur budget'}</button>
+                <button className="link" onClick={() => toggleFixed(c)}>{c.fixed ? '✓ Pengeluaran tetap' : 'Tandai tetap'}</button>
               </section>
             ))}
           </div>
