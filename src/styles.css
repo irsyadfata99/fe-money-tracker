@@ -64,3 +64,9 @@ label { display: grid; gap: 4px; }
 .rations small, .rations b { display: block; }
 .th > span:last-child { text-align: right; }
 @media (min-width: 1100px) { .chart { grid-template-columns: 1fr; } .legend { width: 100%; } }
+
+.tips { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-bottom: 16px; }
+.rations .near { background: #fff6e5; border-color: #f0d9a8; }
+.rations .over { background: #fbeceb; border-color: #efc4bf; }
+.tips b { font-size: 1.15rem; margin: 2px 0; }
+.tips .near b { color: #8a5a0f; } .tips .over b { color: var(--out); }

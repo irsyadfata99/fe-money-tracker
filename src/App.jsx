@@ -71,13 +71,13 @@ function insights(transactions, items, start, next) {
   const remaining = Math.max(1, daysBetween(now, next))
   const list = []
   const rations = []
-  if (next <= now) list.push(['warn', 'Perkiraan tanggal gajian sudah lewat. Perbarui di menu Budget.'])
+  if (next <= now) list.push(['near', 'Periode', 'Perbarui tanggal', 'Perkiraan gajian sudah lewat. Ubah di menu Budget.'])
   for (const c of items.filter((i) => !i.fixed)) {
     const left = c.budget - c.spent
-    if (left <= 0) { list.push(['warn', `Budget ${c.name} sudah habis.`]); continue }
+    if (left <= 0) { list.push([left < 0 ? 'over' : 'near', c.name, left < 0 ? 'Lewat ' + rp(-left) : 'Pas habis', `Terpakai ${rp(c.spent)} dari ${rp(c.budget)}`]); continue }
     const count = transactions.filter((t) => t.categoryId === c.id && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= now).length
     const runsOut = c.spent ? Math.floor(c.budget / (c.spent / elapsed)) : Infinity
-    if (elapsed >= 3 && count >= 3 && runsOut < length) list.push(['warn', `Laju boros: budget ${c.name} diperkirakan habis di hari ke-${runsOut} dari ${length} hari.`])
+    if (elapsed >= 3 && count >= 3 && runsOut < length) list.push(['near', c.name, `Habis di hari ke-${runsOut}`, `Laju terlalu cepat untuk periode ${length} hari`])
     rations.push([c.name, Math.floor(left / remaining)])
   }
   const fixed = new Set(items.filter((i) => i.fixed).map((i) => i.id))
@@ -87,7 +87,7 @@ function insights(transactions, items, start, next) {
     const by = {}
     small.forEach((t) => { by[t.category.name] = (by[t.category.name] || 0) + t.amount })
     const [name, amount] = Object.entries(by).sort((a, b) => b[1] - a[1])[0]
-    list.push(['warn', `Bocor halus: ${small.length} pengeluaran di bawah ${rp(SMALL)}, total ${rp(small.reduce((n, t) => n + t.amount, 0))}. Terbesar di ${name} (${rp(amount)}).`])
+    list.push(['near', 'Bocor halus', rp(small.reduce((n, t) => n + t.amount, 0)), `${small.length} transaksi kecil, terbesar di ${name} (${rp(amount)})`])
   }
   return { list, rations, remaining }
 }
@@ -237,7 +237,9 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
           </div>
           <section className="card">
             <h2>Insight periode ini</h2>
-            {tips.list.map(([, text]) => <p className="alert" key={text}>{text}</p>)}
+            <div className="rations tips">
+              {tips.list.map(([level, label, title, text]) => <div className={level} key={label + title}><small>{label}</small><b>{title}</b><small>{text}</small></div>)}
+            </div>
             {!!tips.rations.length && <>
               <p className="muted">Jatah per hari, {tips.remaining} hari lagi</p>
               <div className="rations">
