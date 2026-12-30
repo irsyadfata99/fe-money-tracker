@@ -17,8 +17,8 @@ export default function App() {
   const [error, setError] = useState('')
 
   async function load() {
-    const [categories, transactions, summary] = await Promise.all([api('/categories'), api('/transactions'), api('/summary')])
-    setData({ categories, transactions, summary })
+    const [categories, transactions, summary, budget] = await Promise.all([api('/categories'), api('/transactions'), api('/summary'), api('/budget')])
+    setData({ categories, transactions, summary, budget })
     setAuth(true)
   }
   async function run(action) {
@@ -57,7 +57,8 @@ function Login({ run, error }) {
 
 const blank = () => ({ amount: '', categoryId: '', note: '', date: today() })
 
-function Home({ categories, transactions, summary, run, error, logout }) {
+function Home({ categories, transactions, summary, budget, run, error, logout }) {
+  const [start, setStart] = useState(today)
   const [form, setForm] = useState(blank)
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState(false)
@@ -81,6 +82,16 @@ function Home({ categories, transactions, summary, run, error, logout }) {
   function saveCategory(c, type = c?.type) {
     const name = prompt('Nama kategori', c?.name || '')
     if (name?.trim()) run(() => api('/categories' + (c ? '/' + c.id : ''), c ? 'PUT' : 'POST', { name, type }))
+  }
+
+  function startPeriod() {
+    if (confirm(`Mulai periode budget dari ${day(start)}?`)) run(() => api('/period', 'PUT', { date: start }))
+  }
+  function saveBudget(c) {
+    const input = prompt(`Budget ${c.name} per periode (Rp, isi 0 untuk hapus)`, c.budget || '')
+    if (input === null) return
+    const value = Number(input.replace(/[.\s]/g, ''))
+    run(() => api('/categories/' + c.id, 'PUT', { name: c.name, type: c.type, budget: value }))
   }
 
   return (
@@ -111,6 +122,25 @@ function Home({ categories, transactions, summary, run, error, logout }) {
         {form.id && <button type="button" className="link" onClick={() => setForm(blank())}>Batal ubah</button>}
       </form>
 
+      <h2>Budget</h2>
+      <p><small>Periode sejak {day(budget.periodStart)}</small></p>
+      {!budget.items.length && <p>Belum ada budget. Atur lewat Kelola kategori di bawah.</p>}
+      {budget.items.map((c) => {
+        const left = c.budget - c.spent
+        const level = left < 0 ? 'over' : c.spent >= c.budget * 0.8 ? 'near' : ''
+        return (
+          <div className={'box ' + level} key={c.id}>
+            <b>{c.name}: {left < 0 ? 'lebih ' + rp(-left) : 'sisa ' + rp(left)}</b>
+            <progress value={Math.min(c.spent, c.budget)} max={c.budget} aria-label={'Terpakai ' + c.name} />
+            <small>Terpakai {rp(c.spent)} dari {rp(c.budget)}</small>
+          </div>
+        )
+      })}
+      <div className="box">
+        <label>Tanggal gajian<input type="date" value={start} max={today()} onChange={(e) => setStart(e.target.value)} /></label>
+        <button type="button" disabled={!start} onClick={startPeriod}>Mulai periode baru</button>
+      </div>
+
       <h2>Riwayat</h2>
       <select aria-label="Filter kategori" value={filter} onChange={(e) => setFilter(e.target.value)}>
         <option value="">Semua kategori</option>
@@ -139,6 +169,7 @@ function Home({ categories, transactions, summary, run, error, logout }) {
             <li key={c.id}>
               <span className={c.type}>{c.name}</span>
               <nav>
+                {c.type === 'OUT' && <button className="link" onClick={() => saveBudget(c)}>Budget</button>}
                 <button className="link" onClick={() => saveCategory(c)}>Ubah</button>
                 <button className="link" onClick={() => remove('/categories/' + c.id, c.name)}>Hapus</button>
               </nav>
