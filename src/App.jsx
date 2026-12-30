@@ -194,7 +194,7 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
         ))}
         <button className="brand" onClick={logout}>Keluar</button>
       </nav>
-      <main>
+      <main key={page}>
         <header>
           <h1>{page}</h1>
           <div className="actions">
