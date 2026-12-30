@@ -57,6 +57,7 @@ function Login({ run, error }) {
 
 const blank = () => ({ amount: '', categoryId: '', note: '', date: today() })
 const PAGES = ['Dashboard', 'Transaksi', 'Budget', 'Kategori']
+const ICONS = ['M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z', 'M4 6h16M4 12h16M4 18h16', 'M3 7h18v12H3zM3 11h18', 'M3 3h8l10 10-8 8L3 11zM7 7h.01']
 const COLORS = ['#0d5c52', '#d9822b', '#b23a2b', '#3b6fb6', '#8a5aa8', '#8c9a95']
 const monthName = (m) => new Date(m + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const total = (list, type) => list.reduce((n, t) => n + (t.category.type === type ? t.amount : 0), 0)
@@ -112,120 +113,152 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
   }
 
   const rows = (list) => (
-    <ul>
+    <div className="table">
+      <div className="tr th"><span>Tanggal</span><span>Kategori</span><span>Keterangan</span><span>Jumlah</span></div>
       {list.map((t) => (
-        <li key={t.id}>
-          <button className="row" onClick={() => edit(t)}>
-            <span><b>{t.category.name}</b><small>{day(t.date)} {t.note}</small></span>
-            <b className={t.category.type}>{t.category.type === 'IN' ? '+' : '−'}{rp(t.amount)}</b>
-          </button>
-        </li>
+        <button className="tr" key={t.id} onClick={() => edit(t)}>
+          <span className="date">{day(t.date)}</span>
+          <span><em className={'chip ' + t.category.type}>{t.category.name}</em></span>
+          <span className="note">{t.note || '-'}</span>
+          <b className={t.category.type}>{t.category.type === 'IN' ? '+' : '−'}{rp(t.amount)}</b>
+        </button>
       ))}
-    </ul>
+      {!list.length && <p className="muted">Belum ada transaksi.</p>}
+    </div>
   )
-  const budgets = budget.items.map((c) => {
-    const left = c.budget - c.spent
+  const bar = (c) => {
+    const spent = budget.items.find((b) => b.id === c.id)?.spent ?? 0
+    const left = c.budget - spent
     return (
-      <div className={'box ' + (left < 0 ? 'over' : c.spent >= c.budget * 0.8 ? 'near' : '')} key={c.id}>
-        <b>{c.name}: {left < 0 ? 'lebih ' + rp(-left) : 'sisa ' + rp(left)}</b>
-        <progress value={Math.min(c.spent, c.budget)} max={c.budget} aria-label={'Terpakai ' + c.name} />
-        <small>Terpakai {rp(c.spent)} dari {rp(c.budget)}</small>
+      <div className={'budget ' + (left < 0 ? 'over' : spent >= c.budget * 0.8 ? 'near' : '')} key={c.id}>
+        <div className="between"><b>{c.name}</b><span>{left < 0 ? 'Lebih ' + rp(-left) : 'Sisa ' + rp(left)}</span></div>
+        <progress value={Math.min(spent, c.budget)} max={c.budget} aria-label={'Terpakai ' + c.name} />
+        <small>{rp(spent)} dari {rp(c.budget)}</small>
       </div>
     )
-  })
+  }
+  const stat = (label, value, cls = '') => <div className={'card stat ' + cls}><small>{label}</small><strong>{value}</strong></div>
+  const resetPage = (setter) => (e) => { setter(e.target.value); setNum(1) }
   const monthPicker = (
-    <select aria-label="Bulan" value={month} onChange={(e) => { setMonth(e.target.value); setNum(1) }}>
+    <select aria-label="Bulan" value={month} onChange={resetPage(setMonth)}>
       {months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
     </select>
   )
+  const income = total(inMonth, 'IN')
 
   return (
     <div className="shell">
       <nav className="menu">
         <b className="brand">Kas Keluarga</b>
-        {PAGES.map((p) => <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}>{p}</button>)}
+        {PAGES.map((p, i) => (
+          <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[i]} /></svg>{p}
+          </button>
+        ))}
         <button className="brand" onClick={logout}>Keluar</button>
       </nav>
       <main>
-        <header><h1>{page}</h1><button className="link out" onClick={logout}>Keluar</button></header>
+        <header>
+          <h1>{page}</h1>
+          <div className="actions">
+            {(page === 'Dashboard' || page === 'Transaksi') && monthPicker}
+            <button className="add" onClick={() => setForm(blank())}>+ Tambah</button>
+            <button className="link out" onClick={logout}>Keluar</button>
+          </div>
+        </header>
         {error && !form && <p role="alert">{error}</p>}
 
+        {(page === 'Dashboard' || page === 'Transaksi') && (
+          <div className="stats">
+            {stat('Sisa saldo', rp(summary.balance), 'primary')}
+            {stat('Masuk bulan ini', rp(income), 'IN')}
+            {stat('Keluar bulan ini', rp(out), 'OUT')}
+            {stat('Selisih bulan ini', rp(income - out))}
+          </div>
+        )}
+
         {page === 'Dashboard' && <>
-          <section className="balance">
-            <p>Sisa saldo</p>
-            <strong>{rp(summary.balance)}</strong>
-            <div><span>Total masuk {rp(summary.income)}</span><span>Total keluar {rp(summary.expense)}</span></div>
+          <div className="two">
+            <section className="card">
+              <h2>Pengeluaran per kategori</h2>
+              {out ? (
+                <div className="chart">
+                  <div className="pie" style={{ background: `conic-gradient(${pie})` }} aria-hidden="true" />
+                  <div>
+                    {slices.map(([name, v], i) => (
+                      <div className="between legend" key={name}><span><i style={{ background: COLORS[i] }} />{name} · {Math.round((v / out) * 100)}%</span><b>{rp(v)}</b></div>
+                    ))}
+                  </div>
+                </div>
+              ) : <p className="muted">Belum ada pengeluaran di bulan ini.</p>}
+            </section>
+            <section className="card">
+              <h2>Budget periode ini</h2>
+              {budget.items.length ? budget.items.map(bar) : <p className="muted">Belum ada budget.</p>}
+              <button className="link" onClick={() => setPage('Budget')}>Atur budget</button>
+            </section>
+          </div>
+          <section className="card">
+            <div className="between"><h2>Transaksi terakhir</h2><button className="link" onClick={() => setPage('Transaksi')}>Lihat semua</button></div>
+            {rows(transactions.slice(0, 5))}
           </section>
-          <h2>Pengeluaran per kategori</h2>
-          {monthPicker}
-          {out ? (
-            <div className="box">
-              <div className="pie" style={{ background: `conic-gradient(${pie})` }} aria-hidden="true" />
-              {slices.map(([name, v], i) => (
-                <div className="legend" key={name}><i style={{ background: COLORS[i] }} /><span>{name} ({Math.round((v / out) * 100)}%)</span><b>{rp(v)}</b></div>
-              ))}
-            </div>
-          ) : <p>Belum ada pengeluaran di bulan ini.</p>}
-          {!!budgets.length && <><h2>Budget</h2>{budgets}</>}
-          <h2>Transaksi terakhir</h2>
-          {rows(transactions.slice(0, 5))}
         </>}
 
-        {page === 'Transaksi' && <>
-          <div className="filters">
-            {monthPicker}
-            <select aria-label="Kategori" value={filter} onChange={(e) => { setFilter(e.target.value); setNum(1) }}>
-              <option value="">Semua kategori</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-          <div className="box">
-            <b>Rekap {monthName(month)}</b>
-            <div className="legend"><span>Masuk</span><b className="IN">{rp(total(inMonth, 'IN'))}</b></div>
-            <div className="legend"><span>Keluar</span><b className="OUT">{rp(out)}</b></div>
-            <div className="legend"><span>Selisih</span><b>{rp(total(inMonth, 'IN') - out)}</b></div>
-          </div>
-          {shown.length ? rows(shown.slice((current - 1) * 10, current * 10)) : <p>Belum ada transaksi.</p>}
-          <div className="pager">
-            <button disabled={current === 1} onClick={() => setNum(current - 1)}>Sebelumnya</button>
-            <span>{current} / {pages}</span>
-            <button disabled={current === pages} onClick={() => setNum(current + 1)}>Berikutnya</button>
-          </div>
-        </>}
+        {page === 'Transaksi' && (
+          <section className="card">
+            <div className="between">
+              <h2>{shown.length} transaksi</h2>
+              <select aria-label="Kategori" value={filter} onChange={resetPage(setFilter)}>
+                <option value="">Semua kategori</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            {rows(shown.slice((current - 1) * 10, current * 10))}
+            <div className="between">
+              <button disabled={current === 1} onClick={() => setNum(current - 1)}>Sebelumnya</button>
+              <span>{current} / {pages}</span>
+              <button disabled={current === pages} onClick={() => setNum(current + 1)}>Berikutnya</button>
+            </div>
+          </section>
+        )}
 
         {page === 'Budget' && <>
-          <p><small>Periode sejak {day(budget.periodStart)}</small></p>
-          {budgets.length ? budgets : <p>Belum ada budget. Atur di bawah.</p>}
-          <div className="box">
-            <label>Tanggal gajian<input type="date" value={start} max={today()} onChange={(e) => setStart(e.target.value)} /></label>
-            <button disabled={!start} onClick={startPeriod}>Mulai periode baru</button>
-          </div>
-          <h2>Atur nominal</h2>
-          <ul>
+          <section className="card between">
+            <div><h2>Periode sejak {day(budget.periodStart)}</h2><small>Tekan saat gaji masuk.</small></div>
+            <div className="actions">
+              <input type="date" aria-label="Tanggal gajian" value={start} max={today()} onChange={(e) => setStart(e.target.value)} />
+              <button disabled={!start} onClick={startPeriod}>Mulai periode baru</button>
+            </div>
+          </section>
+          <div className="grid">
             {categories.filter((c) => c.type === 'OUT').map((c) => (
-              <li key={c.id}><button className="row" onClick={() => saveBudget(c)}><span>{c.name}</span><b>{c.budget ? rp(c.budget) : 'Atur'}</b></button></li>
+              <section className="card" key={c.id}>
+                {c.budget ? bar(c) : <><b>{c.name}</b><p className="muted">Belum ada budget</p></>}
+                <button className="link" onClick={() => saveBudget(c)}>{c.budget ? 'Ubah nominal' : 'Atur budget'}</button>
+              </section>
             ))}
-          </ul>
+          </div>
         </>}
 
-        {page === 'Kategori' && <>
-          <button onClick={() => saveCategory(null, 'OUT')}>Tambah pengeluaran</button>{' '}
-          <button onClick={() => saveCategory(null, 'IN')}>Tambah pemasukan</button>
-          <ul>
-            {categories.map((c) => (
-              <li className="item" key={c.id}>
-                <span className={c.type}>{c.name}</span>
-                <span>
-                  <button className="link" onClick={() => saveCategory(c)}>Ubah</button>
-                  <button className="link" onClick={() => remove(c)}>Hapus</button>
-                </span>
-              </li>
+        {page === 'Kategori' && (
+          <div className="two">
+            {[['OUT', 'Pengeluaran'], ['IN', 'Pemasukan']].map(([type, title]) => (
+              <section className="card" key={type}>
+                <div className="between"><h2>{title}</h2><button onClick={() => saveCategory(null, type)}>+ Kategori</button></div>
+                {categories.filter((c) => c.type === type).map((c) => (
+                  <div className="between line" key={c.id}>
+                    <em className={'chip ' + type}>{c.name}</em>
+                    <span>
+                      <button className="link" onClick={() => saveCategory(c)}>Ubah</button>
+                      <button className="link" onClick={() => remove(c)}>Hapus</button>
+                    </span>
+                  </div>
+                ))}
+              </section>
             ))}
-          </ul>
-        </>}
+          </div>
+        )}
       </main>
-
-      <button className="add" onClick={() => setForm(blank())}>+ Tambah</button>
       {form && (
         <div className="overlay" role="dialog" aria-modal="true" aria-label="Transaksi">
           <form className="box" onSubmit={save}>
