@@ -70,13 +70,15 @@ function insights(transactions, items, start, next) {
   const length = daysBetween(start, next)
   const remaining = Math.max(1, daysBetween(now, next))
   const list = []
+  const rations = []
   if (next <= now) list.push(['warn', 'Perkiraan tanggal gajian sudah lewat. Perbarui di menu Budget.'])
   for (const c of items.filter((i) => !i.fixed)) {
     const left = c.budget - c.spent
     if (left <= 0) { list.push(['warn', `Budget ${c.name} sudah habis.`]); continue }
+    const count = transactions.filter((t) => t.categoryId === c.id && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= now).length
     const runsOut = c.spent ? Math.floor(c.budget / (c.spent / elapsed)) : Infinity
-    if (elapsed >= 3 && runsOut < length) list.push(['warn', `Laju boros: budget ${c.name} diperkirakan habis di hari ke-${runsOut} dari ${length} hari.`])
-    list.push(['', `Jatah ${c.name}: ${rp(Math.floor(left / remaining))} per hari, ${remaining} hari lagi.`])
+    if (elapsed >= 3 && count >= 3 && runsOut < length) list.push(['warn', `Laju boros: budget ${c.name} diperkirakan habis di hari ke-${runsOut} dari ${length} hari.`])
+    rations.push([c.name, Math.floor(left / remaining)])
   }
   const fixed = new Set(items.filter((i) => i.fixed).map((i) => i.id))
   const small = transactions.filter((t) => t.category.type === 'OUT' && !t.category.fixed && !fixed.has(t.categoryId)
@@ -87,7 +89,7 @@ function insights(transactions, items, start, next) {
     const [name, amount] = Object.entries(by).sort((a, b) => b[1] - a[1])[0]
     list.push(['warn', `Bocor halus: ${small.length} pengeluaran di bawah ${rp(SMALL)}, total ${rp(small.reduce((n, t) => n + t.amount, 0))}. Terbesar di ${name} (${rp(amount)}).`])
   }
-  return list
+  return { list, rations, remaining }
 }
 const total = (list, type) => list.reduce((n, t) => n + (t.category.type === type ? t.amount : 0), 0)
 
@@ -171,6 +173,7 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
   }
   const toggleFixed = (c) => run(() => api('/categories/' + c.id, 'PUT', { name: c.name, type: c.type, fixed: !c.fixed }))
   const tips = insights(transactions, budget.items, periodStart, nextPayday)
+  const top = budget.items.filter((c) => !c.fixed).sort((a, b) => b.spent / b.budget - a.spent / a.budget).slice(0, 4)
   const stat = (label, value, cls = '') => <div className={'card stat ' + cls}><small>{label}</small><strong>{value}</strong></div>
   const resetPage = (setter) => (e) => { setter(e.target.value); setNum(1) }
   const monthPicker = (
@@ -212,11 +215,6 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
         )}
 
         {page === 'Dashboard' && <>
-          <section className="card">
-            <h2>Insight periode ini</h2>
-            {tips.map(([type, text]) => <p className={'line ' + type} key={text}>{type === 'warn' ? '⚠️ ' : '💡 '}{text}</p>)}
-            {!tips.length && <p className="muted">Belum ada temuan. Atur budget agar jatah harian bisa dihitung.</p>}
-          </section>
           <div className="two">
             <section className="card">
               <h2>Pengeluaran per kategori</h2>
@@ -232,11 +230,22 @@ function Home({ categories, transactions, summary, budget, run, error, logout })
               ) : <p className="muted">Belum ada pengeluaran di bulan ini.</p>}
             </section>
             <section className="card">
-              <h2>Budget periode ini</h2>
-              {budget.items.length ? budget.items.map(bar) : <p className="muted">Belum ada budget.</p>}
-              <button className="link" onClick={() => setPage('Budget')}>Atur budget</button>
+              <h2>Budget perlu perhatian</h2>
+              {top.length ? top.map(bar) : <p className="muted">Belum ada budget.</p>}
+              <button className="link" onClick={() => setPage('Budget')}>Lihat semua budget</button>
             </section>
           </div>
+          <section className="card">
+            <h2>Insight periode ini</h2>
+            {tips.list.map(([, text]) => <p className="alert" key={text}>{text}</p>)}
+            {!!tips.rations.length && <>
+              <p className="muted">Jatah per hari, {tips.remaining} hari lagi</p>
+              <div className="rations">
+                {tips.rations.map(([name, amount]) => <div key={name}><small>{name}</small><b>{rp(amount)}</b></div>)}
+              </div>
+            </>}
+            {!tips.list.length && !tips.rations.length && <p className="muted">Belum ada temuan.</p>}
+          </section>
           <section className="card">
             <div className="between"><h2>Transaksi terakhir</h2><button className="link" onClick={() => setPage('Transaksi')}>Lihat semua</button></div>
             {rows(transactions.slice(0, 5))}
