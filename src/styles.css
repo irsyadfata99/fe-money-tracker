@@ -93,3 +93,14 @@ input, select { background: #ffffffc7; }
   main > :nth-child(n+4), .stats > :nth-child(n+4), .grid > :nth-child(n+4), .tips > :nth-child(n+4) { animation-delay: .18s; }
   .card { transition: box-shadow .2s; } .card:hover { box-shadow: 0 12px 30px #13332f26; }
 }
+
+/* Periode budget: tombol sejajar dengan input */
+.card.between .actions { align-items: flex-end; }
+.card.between .actions input, .card.between .actions button { height: 44px; }
+@media (max-width: 799px) { .card.between .actions, .card.between .actions > * { width: 100%; } }
+
+/* Tombol keluar di sidebar */
+@media (min-width: 800px) {
+  .menu button.brand { justify-content: center; width: 100%; margin-top: auto; color: #fff; font-weight: 700; background: #ffffff1f; border: 1px solid #ffffff66; }
+  .menu button.brand:hover { background: var(--out); border-color: var(--out); }
+}
